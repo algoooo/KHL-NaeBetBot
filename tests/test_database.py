@@ -9,7 +9,7 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 
 from database import crud
 from database.init_db import initialize_tables
-from database.models import BetType
+from database.models import BetStatus, BetType
 from database.session import get_engine, get_session_factory
 
 
@@ -50,6 +50,7 @@ class DatabaseTests(unittest.IsolatedAsyncioTestCase):
             bets = [await crud.create_bet(
                 session, user_id=uid, match_id=mid, bet_initial=10, bet_on_win=20,
                 coefficient=2, bet_type=BetType.WINNER, bet_arg=team,
+                **({"status": BetStatus.LOST} if team == "SEV" else {}),
             ) for team in ("DMN", "SEV")]
 
         async with self.factory.begin() as session:
@@ -58,17 +59,24 @@ class DatabaseTests(unittest.IsolatedAsyncioTestCase):
                              [await crud.get_match(session, mid)])
             bet = await crud.get_bet(session, bets[0].ID)
             self.assertIn("DMN", str(bet))
+            self.assertEqual(bet.status, BetStatus.PENDING)
+            self.assertIn("Status: Pending", str(bet))
+            lost = await crud.list_bets(session, user_id=uid, match_id=mid, status=BetStatus.LOST)
+            self.assertEqual([row.ID for row in lost], [bets[1].ID])
+            with self.assertRaises(ValueError):
+                await crud.update_bet(session, bet.ID, status="invalid")
             self.assertEqual(await crud.list_bets(session, user_id=uid, match_id=mid, limit=1), [bet])
             self.assertEqual(await crud.list_bets(session, user_id=1), [])
             await crud.update_user(session, uid, balance=990)
             await crud.update_match(session, mid, score="2:1", is_ended=True)
-            await crud.update_bet(session, bet.ID, bet_arg="SEV")
+            await crud.update_bet(session, bet.ID, bet_arg="SEV", status=BetStatus.WON)
             self.assertTrue(await crud.delete_bet(session, bets[1].ID))
             with self.assertRaises(ValueError):
                 await crud.update_bet(session, bet.ID, user_id=1)
 
         async with self.factory.begin() as session:
             bet = await crud.get_bet(session, bets[0].ID)
+            self.assertEqual(bet.status, BetStatus.WON)
             self.assertEqual((bet.user.balance, bet.match.score, bet.bet_arg), (990, "2:1", "SEV"))
             self.assertFalse(await crud.delete_bet(session, bets[1].ID))
             self.assertTrue(await crud.delete_match(session, mid))
