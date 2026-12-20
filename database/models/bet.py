@@ -15,11 +15,17 @@ if TYPE_CHECKING:
     from database.models.match import Match
 
 class BetType(str, Enum):
-    TOTAL_MORE = "Total more"
-    TOTAL_LESS = "Total less"
+    TOTAL_OVER = "Total over"
+    TOTAL_UNDER = "Total under"
     SCORE = "Score"
     WINNER = "Winner"
 
+
+
+class BetStatus(str, Enum):
+    LOST = "Lost"
+    PENDING = "Pending"
+    WON = "Won"
 
 
 class Bet(Base):
@@ -49,6 +55,10 @@ class Bet(Base):
     )
     # --------------------------------
 
+    status: Mapped[BetStatus] = mapped_column(
+        SQLEnum(BetStatus, name="Bet status"),
+        default=BetStatus.PENDING, server_default=BetStatus.PENDING.name
+    )
 
     bet_type: Mapped[BetType] = mapped_column(
         SQLEnum(BetType, name="Bet type"),
@@ -67,9 +77,12 @@ class Bet(Base):
 
 
     def __str__(self):
-        return (f"Bet on match {str(self.match)} \n"
-                f"{str(self.bet_type)}({self.bet_arg}):, \n\n"
-                f"Initial: {self.bet_initial:2f} \n"
-                f"Coefficient: {self.coefficient:2f}"
-                f"On win: {self.bet_on_win:2f} \n\n"
-                f"Made at: {self.registered_at.strftime('%H:%M %d.%m')}")
+        return (
+            f"Bet on match {self.match}\n"
+            f"{self.bet_type.value} ({self.bet_arg})\n"
+            f"Status: {self.status.value}\n"
+            f"Initial: {self.bet_initial:.2f}\n"
+            f"Coefficient: {self.coefficient:.2f}\n"
+            f"On win: {self.bet_on_win:.2f}\n"
+            f"Made at: {self.registered_at:%H:%M %d.%m}"
+        )
