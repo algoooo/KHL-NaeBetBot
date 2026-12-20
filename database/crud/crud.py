@@ -13,7 +13,7 @@ from typing import TypeVar
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from database.models import Bet, BetType, Match, User
+from database.models import Bet, BetStatus, BetType, Match, User
 
 Row = TypeVar("Row", User, Match, Bet)
 
@@ -106,10 +106,11 @@ async def delete_match(session: AsyncSession, match_id: int) -> bool:
 async def create_bet(
     session: AsyncSession, *, user_id: int, match_id: int, bet_initial: float,
     bet_on_win: float, coefficient: float, bet_type: BetType, bet_arg: str,
+    status: BetStatus = BetStatus.PENDING,
 ) -> Bet:
     """Record a bet without changing the user's balance."""
     return await _save(session, Bet(
-        user_id=user_id, match_id=match_id, bet_initial=bet_initial,
+        status=BetStatus(status), user_id=user_id, match_id=match_id, bet_initial=bet_initial,
         bet_on_win=bet_on_win, coefficient=coefficient, bet_type=bet_type, bet_arg=bet_arg,
     ))
 
@@ -120,9 +121,12 @@ async def get_bet(session: AsyncSession, bet_id: int) -> Bet | None:
 
 async def list_bets(
     session: AsyncSession, *, user_id: int | None = None, match_id: int | None = None,
+    status: BetStatus | None = None,
     offset: int = 0, limit: int = 100,
 ) -> list[Bet]:
     query = select(Bet).order_by(Bet.ID)
+    if status is not None:
+        query = query.where(Bet.status == BetStatus(status))
     if user_id is not None:
         query = query.where(Bet.user_id == user_id)
     if match_id is not None:
@@ -131,7 +135,9 @@ async def list_bets(
 
 
 async def update_bet(session: AsyncSession, bet_id: int, **changes: object) -> Bet | None:
-    fields = {"bet_initial", "bet_on_win", "coefficient", "bet_type", "bet_arg"}
+    fields = {"bet_initial", "bet_on_win", "coefficient", "bet_type", "bet_arg", "status"}
+    if "status" in changes:
+        changes["status"] = BetStatus(changes["status"])
     return await _update(session, Bet, bet_id, fields, changes)
 
 
