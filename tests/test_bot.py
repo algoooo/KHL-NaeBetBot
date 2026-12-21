@@ -20,7 +20,7 @@ class BotTests(test_database.DatabaseCase):
 
     async def test_flow(self):
         game = dict(id=19, date="2099-01-02", time="12:30", finished=False,
-                    home={"name": "Home team"}, away={"name": "Away team"})
+                    home={"name": "Локомотив"}, away={"name": "Трактор"})
         async with self.factory.begin() as session:
             await refresh(session, [game, game])
             match, = await crud.list_matches(session)
@@ -36,7 +36,8 @@ class BotTests(test_database.DatabaseCase):
         await bonus.bonus(event, state)
         event.data = "bet_make"
         await bet.make_bet(event, state)
-        self.assertIn("Home team", str(event.message.edit_text.call_args))
+        fixture = "🟥🟦 LOK : TRK ⬜⬛"
+        self.assertIn(fixture, str(event.message.edit_text.call_args))
         event.data = f"game:{match.ID}"
         await bet.choose(event, state)
         event.data = f"pick:{match.ID}:WINNER:HOME"
@@ -44,9 +45,10 @@ class BotTests(test_database.DatabaseCase):
         state.get_data.return_value = state.set_data.call_args.args[0]
         event.text = "20"
         await bet.submit(event, state)
+        self.assertIn(fixture, event.answer.call_args.args[0])
         event.data = "bet_my"
         await bet.my_bets(event, state)
-        self.assertIn("Winner (HOME)", event.message.edit_text.call_args.args[0])
+        self.assertIn("Winner (🟥🟦 LOK)", event.message.edit_text.call_args.args[0])
 
         async with self.factory.begin() as session:
             self.assertIn("Invalid", await place_bet(session, 42, match.ID, "WINNER", "HOME", 2000))
@@ -56,6 +58,9 @@ class BotTests(test_database.DatabaseCase):
             self.assertEqual((await crud.get_user(session, 42)).balance, 1119)
             saved, = await crud.list_bets(session)
             self.assertEqual(saved.bet_on_win, 39)
+            self.assertEqual(saved.match.home_team, "Локомотив")
+            self.assertEqual(saved.match.guest_team, "Трактор")
+            self.assertEqual(saved.bet_arg, "HOME")
             self.assertEqual(saved.status, BetStatus.WON)
 
     async def test_reschedule_and_totals(self):

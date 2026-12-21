@@ -7,6 +7,7 @@ from pathlib import Path
 from database import crud
 from database.models import BetType, Match, User
 from khl.khl_parser import KHLClient
+from telegram_bot.tools.formatting import format_bet
 
 with (Path(__file__).resolve().parents[1] / "coeffs/coeffs.json").open() as source:
     prices = json.load(source)
@@ -43,4 +44,4 @@ async def place_bet(session, user_id, match_id, market, arg, stake):
         session, user_id=user_id, match_id=match_id, bet_type=kind, bet_arg=arg,
         bet_initial=float(stake), coefficient=price, bet_on_win=float(payout),
     )
-    return f"Bet placed!\n{bet}\nBalance: {user.balance:.2f}"
+    return f"Bet placed!\n{format_bet(bet)}\nBalance: {user.balance:.2f}"
