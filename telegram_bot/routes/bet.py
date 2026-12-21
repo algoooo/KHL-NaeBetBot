@@ -16,7 +16,7 @@ from telegram_bot.tools.formatting import argument, format_bet, format_match, ma
 from telegram_bot.tools.message_helper import delete_input, edit, show
 
 router = Router()
-actions = get_keyboard({"Menu": "menu", "My bets": "bet_my", "Make another bet": "bet_make"})
+actions = get_keyboard({"☰ Menu": "menu", "👉 My bets": "bet_my", "🔀 Make another bet": "bet_make"})
 
 
 class Betting(StatesGroup):
@@ -39,8 +39,8 @@ async def make_bet(callback: types.CallbackQuery, state: FSMContext):
             by_day[game.scheduled_at.date()].append(game)
 
     if not any(by_day.values()):
-        return await show(callback, "No upcoming matches today or tomorrow.",
-                          get_keyboard({"Menu": "menu"}))
+        return await show(callback, "❌ No upcoming matches today or tomorrow.",
+                          get_keyboard({"☰ Menu": "menu"}))
 
     day = tomorrow if callback.data == "bet_make:1" else today
     if not by_day[day]:
@@ -51,7 +51,7 @@ async def make_bet(callback: types.CallbackQuery, state: FSMContext):
             buttons["‹ Today"] = "bet_make"
         else:
             buttons["Tomorrow ›"] = "bet_make:1"
-    buttons["Menu"] = "menu"
+    buttons["☰ Menu"] = "menu"
     await show(callback, f"Choose a match · {day:%d.%m}", get_keyboard(buttons))
 
 
@@ -66,13 +66,13 @@ async def choose(callback: types.CallbackQuery, state: FSMContext):
         return await show(callback, "Use /start to create a profile.")
     now = now_msk()
     if not betting_open(game, now):
-        return await show(callback, "Betting is closed for this match.", actions)
+        return await show(callback, "🔒 Betting is closed for this match.", actions)
 
     title = format_match(game)
     if action == "game":
         buttons = {kind.value: f"market:{key}:{kind.name}" for kind in ODDS}
         buttons["Matches"] = "bet_make:1" if game.scheduled_at.date() > now.date() else "bet_make"
-        buttons["Menu"] = "menu"
+        buttons["☰ Menu"] = "menu"
         return await show(callback, f"{title}\nChoose a bet type", get_keyboard(buttons))
 
     kind = BetType.__members__.get(selection[0]) if selection else None
@@ -82,7 +82,7 @@ async def choose(callback: types.CallbackQuery, state: FSMContext):
     if action == "market":
         buttons = {f"{argument(game, arg)} × {price:.2f}": f"pick:{key}:{kind.name}:{arg}"
                    for arg, price in prices.items()}
-        buttons.update({"Back": f"game:{key}", "Menu": "menu"})
+        buttons.update({"Back": f"game:{key}", "☰ Menu": "menu"})
         return await show(callback, f"{title}\n{kind.value} · Choose an outcome", get_keyboard(buttons))
 
     if len(selection) != 2 or selection[1] not in prices:
@@ -148,8 +148,8 @@ async def my_bets(callback: types.CallbackQuery, state: FSMContext):
         buttons["Previous"] = f"bet_my:{page - 1}"
     if len(bets) > 4:
         buttons["Next"] = f"bet_my:{page + 1}"
-    buttons.update({"Menu": "menu", "Make another bet": "bet_make"})
-    text = "\n\n".join(map(format_bet, bets[:4])) or "No bets yet."
+    buttons.update({"☰ Menu": "menu", "🔀 Make another bet": "bet_make"})
+    text = "\n\n".join(map(format_bet, bets[:4])) or "🔜 No bets yet."
     await show(callback, text, get_keyboard(buttons))
 
 
@@ -164,4 +164,4 @@ async def cancel(callback: types.CallbackQuery, state: FSMContext):
 @router.callback_query(F.data == "live")
 async def current_games(callback: types.CallbackQuery, state: FSMContext):
     await state.clear()
-    await show(callback, live.snapshot, get_keyboard({"Refresh": "live", "Menu": "menu"}))
+    await show(callback, live.snapshot, get_keyboard({"🔔 Refresh": "live", "☰ Menu": "menu"}))

@@ -18,9 +18,9 @@ async def bonus(callback: types.CallbackQuery, state: FSMContext):
         if user is None:
             text = "Use /start to create a profile."
         elif user.last_bonus == now_msk().date():
-            text = "Already claimed today. Come back after midnight MSK."
+            text = "⏳ Already claimed today. Come back after midnight MSK."
         else:
             user.last_bonus = now_msk().date()
             user.balance = round(user.balance + 100, 2)
-            text = "Daily bonus credited (+100)."
+            text = "💰 Daily bonus credited (+100)."
     await show(callback, f"{text}\n\n{user}" if user else text, profile_kb if user else None)
