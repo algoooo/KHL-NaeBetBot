@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING
 
-from datetime import datetime
+from datetime import date, datetime
 from sqlalchemy import func
 from sqlalchemy.orm import relationship, mapped_column, Mapped
 from sqlalchemy.types import BigInteger, String, Float, DateTime
@@ -24,6 +24,7 @@ class User(Base):
     )
 
     balance: Mapped[float] = mapped_column(Float, default=1000.00)
+    last_bonus: Mapped[date | None]
 
     registered_at: Mapped[datetime] = mapped_column(DateTime, default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), onupdate=func.now())
