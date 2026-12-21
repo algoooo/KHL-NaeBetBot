@@ -11,12 +11,13 @@ from database.init_db import initialize_tables
 from database.models import Bet, BetStatus, BetType, Match, User
 from database.session import get_engine, get_session_factory
 from khl.khl_parser import KHLClient
+from telegram_bot import live
 from telegram_bot.betting import now_msk
 
 logger = logging.getLogger(__name__)
 
 
-def won(bet, score):
+def won(bet, score, finish_type):
     home, away = map(int, score.split(":"))
     if bet.bet_type == BetType.WINNER:
         return bet.bet_arg == ("HOME" if home > away else "AWAY")
@@ -24,6 +25,14 @@ def won(bet, score):
         return home + away > Decimal(bet.bet_arg)
     if bet.bet_type == BetType.TOTAL_UNDER:
         return home + away < Decimal(bet.bet_arg)
+    if bet.bet_type == BetType.FINISH_TYPE:
+        return None if not finish_type else bet.bet_arg == finish_type
+    if bet.bet_type == BetType.BOTH_SCORE:
+        return bet.bet_arg == ("YES" if home and away else "NO")
+    if bet.bet_type == BetType.TOTAL_PARITY:
+        return bet.bet_arg == ("EVEN" if (home + away) % 2 == 0 else "ODD")
+    if bet.bet_type == BetType.GOAL_DIFFERENCE:
+        return bet.bet_arg == ("ONE" if abs(home - away) == 1 else "TWO_OR_MORE")
     return bet.bet_arg == score
 
 
@@ -34,7 +43,10 @@ async def settle(session, results):
     query = (select(Bet).where(Bet.match_id.in_(results), Bet.status == BetStatus.PENDING)
              .order_by(Bet.user_id, Bet.ID).with_for_update(of=Bet))
     for bet in await session.scalars(query):
-        if won(bet, results[bet.match_id]):
+        outcome = won(bet, *results[bet.match_id])
+        if outcome is None:
+            continue
+        if outcome:
             user = await session.get(User, bet.user_id, with_for_update=True, populate_existing=True)
             user.balance = round(user.balance + bet.bet_on_win, 2)
             bet.status = BetStatus.WON
@@ -56,7 +68,8 @@ async def refresh(session, games):
             if match:
                 match.is_ended = True
                 if game["score"]:
-                    match.score = results[match.ID] = game["score"]
+                    match.score = game["score"]
+                    results[match.ID] = (match.score, game.get("finish_type"))
             continue
         try:
             start = datetime.strptime(f"{game['date']} {game['time']}", "%Y-%m-%d %H:%M")
@@ -80,6 +93,7 @@ async def sync_games():
         games = await client.get_all_games()
     async with get_session_factory().begin() as session:
         await refresh(session, games)
+    live.snapshot = live.current_matches(games, now_msk())
     logger.info("Checked %d KHL games", len(games))
 
 
