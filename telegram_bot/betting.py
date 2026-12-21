@@ -1,0 +1,46 @@
+import json
+import re
+from datetime import datetime
+from decimal import Decimal, ROUND_HALF_UP
+from pathlib import Path
+
+from database import crud
+from database.models import BetType, Match, User
+from khl.khl_parser import KHLClient
+
+with (Path(__file__).resolve().parents[1] / "coeffs/coeffs.json").open() as source:
+    prices = json.load(source)
+ODDS = {kind: prices[kind.name] for kind in BetType if kind.name in prices}
+
+
+def now_msk():
+    # Match.scheduled_at stores Moscow wall time without a timezone.
+    return datetime.now(KHLClient.TIMEZONE).replace(tzinfo=None)
+
+
+def parse_stake(text):
+    value = (text or "").strip().replace(",", ".")
+    if not re.fullmatch(r"[0-9]{1,12}(?:\.[0-9]{1,2})?", value):
+        return None
+    return Decimal(value) or None
+
+
+async def place_bet(session, user_id, match_id, market, arg, stake):
+    kind = BetType[market]
+    price = ODDS[kind][arg]
+    user = await session.get(User, user_id, with_for_update=True)
+    if user is None:
+        return "Use /start to create a profile."
+    match = await session.get(Match, match_id, with_for_update=True)
+    if not match or match.is_ended or match.scheduled_at <= now_msk():
+        return "Betting has closed for this match."
+    balance = Decimal(str(user.balance))
+    if stake <= 0 or stake > balance:
+        return f"Invalid stake. Balance: {balance:.2f}"
+    payout = (stake * Decimal(str(price))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    user.balance = float(balance - stake)
+    bet = await crud.create_bet(
+        session, user_id=user_id, match_id=match_id, bet_type=kind, bet_arg=arg,
+        bet_initial=float(stake), coefficient=price, bet_on_win=float(payout),
+    )
+    return f"Bet placed!\n{bet}\nBalance: {user.balance:.2f}"
