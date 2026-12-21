@@ -10,16 +10,24 @@ def team_labels(game: Match) -> dict[str, str]:
     }
 
 
-def format_match(game: Match) -> str:
+def matchup(game: Match) -> str:
     teams = team_labels(game)
+    return f"{teams['HOME']} : {teams['AWAY']}"
+
+
+def argument(game, arg):
+    return team_labels(game).get(arg, arg.replace("_", " ").capitalize())
+
+
+def format_match(game: Match) -> str:
     result = f" - ended with {game.score}" if game.is_ended and game.score else ""
-    return f"{teams['HOME']} : {teams['AWAY']} ({game.scheduled_at:%H:%M %d.%m}){result}"
+    return f"{matchup(game)} ({game.scheduled_at:%H:%M %d.%m}){result}"
 
 
 def format_bet(bet: Bet) -> str:
-    pick = team_labels(bet.match).get(bet.bet_arg, bet.bet_arg)
+    pick = argument(bet.match, bet.bet_arg)
     return (
-        f"Bet on match {format_match(bet.match)}\n"
+        f"Bet #{bet.ID} · {format_match(bet.match)}\n"
         f"{bet.bet_type.value} ({pick})\n"
         f"Status: {bet.status.value}\n"
         f"Initial: {bet.bet_initial:.2f}\n"

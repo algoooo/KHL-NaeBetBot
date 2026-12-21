@@ -23,4 +23,4 @@ async def bonus(callback: types.CallbackQuery, state: FSMContext):
             user.last_bonus = now_msk().date()
             user.balance = round(user.balance + 100, 2)
             text = "Daily bonus credited (+100)."
-    await show(callback, f"{text}\n{user}" if user else text, profile_kb if user else None)
+    await show(callback, f"{text}\n\n{user}" if user else text, profile_kb if user else None)
