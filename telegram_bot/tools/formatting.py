@@ -1,6 +1,6 @@
 from html import escape
 
-from database.models import Bet, Match
+from database.models import Bet, BetType, Match
 from khl.team_names import TEAMS
 
 
@@ -17,8 +17,13 @@ def matchup(game: Match) -> str:
     return f"{teams['HOME']} : {teams['AWAY']}"
 
 
-def argument(game, arg):
-    return team_labels(game).get(arg, arg.replace("_", " ").capitalize())
+def argument(game: Match, arg: str, *, colored=False) -> str:
+    if arg in ("HOME", "AWAY"):
+        if colored:
+            return team_labels(game)[arg]
+        name = game.home_team if arg == "HOME" else game.guest_team
+        return TEAMS[name][0].split()[-1] if name in TEAMS else name
+    return arg.replace("_", " ").capitalize()
 
 
 def format_match(game: Match) -> str:
@@ -39,6 +44,37 @@ def format_bet(bet: Bet) -> str:
     )
 
 
-def format_history_bet(bet: Bet) -> str:
-    header, _, details = format_bet(bet).partition("\n")
-    return f"<b>{escape(header)}</b>\n{escape(details)}"
+MARKET_CODES = {
+    BetType.WINNER: "Win",
+    BetType.TOTAL_OVER: "TO",
+    BetType.TOTAL_UNDER: "TU",
+    BetType.GOAL_DIFFERENCE: "Diff",
+    BetType.TOTAL_PARITY: "Par",
+    BetType.FINISH_TYPE: "Fin",
+    BetType.BOTH_SCORE: "Both",
+    BetType.SCORE: "Score",
+}
+
+
+def amount(value: float) -> str:
+    return f"{value:.2f}".rstrip("0").rstrip(".")
+
+
+def format_history(bets: list[Bet]) -> str:
+    lines = []
+    previous = None
+    for bet in bets:
+        if bet.match_id != previous:
+            if lines:
+                lines.append("")
+            lines.append(f"<b>{escape(format_match(bet.match))}</b>")
+            previous = bet.match_id
+        pick = argument(bet.match, bet.bet_arg)
+        if bet.bet_type == BetType.BOTH_SCORE:
+            pick = "True" if bet.bet_arg == "YES" else "False"
+        lines.append(
+            f"#{bet.ID} {MARKET_CODES[bet.bet_type]}({escape(pick)}) · "
+            f"{amount(bet.bet_initial)} → {amount(bet.bet_on_win)} "
+            f"({bet.coefficient:.2f}), {bet.status.value}"
+        )
+    return "\n".join(lines)

@@ -35,3 +35,11 @@ class User(Base):
     def __str__(self):
         return (f"You: @{self.username} ({self.telegram_id}), \n"
                 f"Balance: {self.balance} \n")
+
+
+class ProfileCooldown(Base):
+    """Keep the re-registration deadline independent of the deleted profile."""
+    __tablename__ = "profile_cooldown"
+
+    telegram_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)

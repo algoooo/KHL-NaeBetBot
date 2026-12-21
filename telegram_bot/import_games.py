@@ -4,11 +4,11 @@ import logging
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 
 from database.init_db import initialize_tables
-from database.models import Bet, BetStatus, BetType, Match, User
+from database.models import Bet, BetStatus, BetType, Match, ProfileCooldown, User
 from database.session import get_engine, get_session_factory
 from khl.khl_parser import KHLClient
 from telegram_bot import live
@@ -86,6 +86,7 @@ async def refresh(session, games):
         query = insert(Match).on_conflict_do_nothing(index_elements=[Match.khl_id])
         await session.execute(query, list(new_games.values()))
     await settle(session, results)
+    await session.execute(delete(ProfileCooldown).where(ProfileCooldown.expires_at <= now))
 
 
 async def sync_games():

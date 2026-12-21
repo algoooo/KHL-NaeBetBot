@@ -12,7 +12,7 @@ from database.session import get_session_factory
 from telegram_bot import live
 from telegram_bot.betting import ODDS, betting_open, cancel_bet, now_msk, parse_stake, place_bet
 from telegram_bot.keyboards.keyboards import get_keyboard, stake_keyboard
-from telegram_bot.tools.formatting import argument, format_history_bet, format_match, matchup
+from telegram_bot.tools.formatting import argument, format_history, format_match, matchup
 from telegram_bot.tools.message_helper import delete_input, edit, show
 
 router = Router()
@@ -80,7 +80,7 @@ async def choose(callback: types.CallbackQuery, state: FSMContext):
         return await show(callback, "This market is unavailable.", actions)
     prices = ODDS[kind]
     if action == "market":
-        buttons = {f"{argument(game, arg)} × {price:.2f}": f"pick:{key}:{kind.name}:{arg}"
+        buttons = {f"{argument(game, arg, colored=True)} × {price:.2f}": f"pick:{key}:{kind.name}:{arg}"
                    for arg, price in prices.items()}
         buttons.update({"⬅️ Back": f"game:{key}", "☰ Menu": "menu"})
         return await show(callback, f"{title}\n{kind.value} · Choose an outcome", get_keyboard(buttons))
@@ -136,20 +136,22 @@ async def preset(callback: types.CallbackQuery, state: FSMContext):
 async def my_bets(callback: types.CallbackQuery, state: FSMContext):
     await state.clear()
     page = int(callback.data.partition(":")[2] or 0)
-    query = (select(Bet).where(Bet.user_id == callback.from_user.id)
-             .order_by(Bet.ID.desc()).offset(page * 4).limit(5))
+    page_size = 10
+    query = (select(Bet).join(Bet.match).where(Bet.user_id == callback.from_user.id)
+             .order_by(Match.scheduled_at.desc(), Match.ID.desc(), Bet.ID)
+             .offset(page * page_size).limit(page_size + 1))
     async with get_session_factory()() as session:
         bets = list(await session.scalars(query))
     now = now_msk()
     buttons = {f"Cancel bet #{b.ID} · {b.bet_initial:.2f}": f"cancel:{b.ID}"
-               for b in bets[:4] if b.status == BetStatus.PENDING and not b.match.is_ended
+               for b in bets[:page_size] if b.status == BetStatus.PENDING and not b.match.is_ended
                and b.match.scheduled_at > now}
     if page:
         buttons["⬅️ Back"] = f"bet_my:{page - 1}"
-    if len(bets) > 4:
+    if len(bets) > page_size:
         buttons["➡️ Next"] = f"bet_my:{page + 1}"
     buttons.update({"☰ Menu": "menu", "🔀 Make another bet": "bet_make"})
-    text = "\n\n".join(map(format_history_bet, bets[:4])) or "🔜 No bets yet."
+    text = format_history(bets[:page_size]) or "🔜 No bets yet."
     await show(callback, text, get_keyboard(buttons), parse_mode="HTML")
 
 
