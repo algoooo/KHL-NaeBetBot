@@ -28,7 +28,7 @@ class BotTests(test_database.DatabaseCase):
     async def asyncSetUp(self):
         await super().asyncSetUp()
         self.now = datetime(2099, 1, 1, 12)
-        for module in ("betting", "routes.bet", "import_games"):
+        for module in ("betting", "routes.bet", "routes.profile", "import_games"):
             self.enterContext(patch(f"telegram_bot.{module}.now_msk", side_effect=lambda: self.now))
 
     async def test_flow(self):
@@ -65,7 +65,7 @@ class BotTests(test_database.DatabaseCase):
         self.assertIn("Finish type", str(event.message.edit_text.call_args))
         event.data = f"market:{match.ID}:WINNER"
         await bet.choose(event, state)
-        self.assertIn("1.95", str(event.message.edit_text.call_args))
+        self.assertIn("🟥🟦 LOK × 1.95", str(event.message.edit_text.call_args))
         event.data = f"pick:{match.ID}:WINNER:HOME"
         await bet.choose(event, state)
         state.get_data.return_value = state.set_data.call_args.args[0]
@@ -73,13 +73,15 @@ class BotTests(test_database.DatabaseCase):
         await bet.submit(event, state)
         self.assertEqual(event.delete.await_count, 2)
         self.assertIn(fixture, event.bot.edit_message_text.call_args.kwargs["text"])
+        self.assertIn("Winner (LOK)", event.bot.edit_message_text.call_args.kwargs["text"])
         self.assertEqual(event.bot.edit_message_text.call_args.kwargs["message_id"],
                          state.get_data.return_value["prompt_id"])
         event.data = "bet_my"
         await bet.my_bets(event, state)
         self.assertEqual(event.message.edit_text.call_args.kwargs["parse_mode"], "HTML")
-        self.assertRegex(event.message.edit_text.call_args.args[0], r"^<b>Bet #.+</b>\nWinner")
-        self.assertIn("Winner (🟥🟦 LOK)", event.message.edit_text.call_args.args[0])
+        history = event.message.edit_text.call_args.args[0]
+        self.assertIn(f"<b>{fixture}", history)
+        self.assertRegex(history, r"</b>\n#\d+ Win\(LOK\) · 20 → 39 \(1.95\), Pending")
 
         async with self.factory.begin() as session:
             self.assertIn("Invalid", await place_bet(session, 42, match.ID, "WINNER", "HOME", 2000))
@@ -93,6 +95,56 @@ class BotTests(test_database.DatabaseCase):
             self.assertEqual(saved.match.guest_team, "Трактор")
             self.assertEqual(saved.bet_arg, "HOME")
             self.assertEqual(saved.status, BetStatus.WON)
+
+    async def test_profile_cooldown(self):
+        state = FSMContext(MemoryStorage(), StorageKey(bot_id=1, chat_id=45, user_id=45))
+        event = MagicMock()
+        event.from_user.id = 45
+        event.from_user.username = "test"
+        event.answer = AsyncMock()
+        event.delete = AsyncMock()
+        event.message.message_id = 123
+        event.message.edit_text = AsyncMock(return_value=event.message)
+        await profile.start_profile(event, state)
+        await profile.confirm_deletion(event, state)
+        self.assertIn("24 hours", event.message.edit_text.call_args.args[0])
+        await profile.delete_profile(event, state)
+        await profile.start_profile(event, state)
+        self.assertIsNone(event.answer.call_args.kwargs["reply_markup"])
+        self.now = datetime(2099, 1, 2, 11, 59, 59)
+        await profile.start_profile(event, state)
+        self.assertIn("02.01.2099 at 12:00:00", event.answer.call_args.args[0])
+        async with self.factory() as session:
+            self.assertIsNone(await crud.get_user(session, 45))
+        self.now = datetime(2099, 1, 2, 12)
+        await profile.start_profile(event, state)
+        await profile.delete_profile(event, state)
+        async with self.factory() as session:
+            self.assertEqual((await crud.get_user(session, 45)).balance, 1000)
+
+    async def test_match_groups(self):
+        async with self.factory.begin() as session:
+            await crud.create_user(session, telegram_id=45, username="test")
+            late = await crud.create_match(session, home_team="Спартак", guest_team="Динамо М",
+                                          scheduled_at=datetime(2099, 1, 2, 18))
+            early = await crud.create_match(session, home_team="A&B", guest_team="C",
+                                           scheduled_at=datetime(2099, 1, 1, 20))
+            await place_bet(session, 45, late.ID, "WINNER", "AWAY", 50)
+            await place_bet(session, 45, late.ID, "BOTH_SCORE", "NO", 10)
+            await place_bet(session, 45, early.ID, "TOTAL_OVER", "4.5", 10)
+        event = MagicMock()
+        event.from_user.id = 45
+        event.answer = AsyncMock()
+        event.data = "bet_my"
+        event.message.edit_text = AsyncMock()
+        await bet.my_bets(event, AsyncMock())
+        text = event.message.edit_text.call_args.args[0]
+        self.assertEqual(text.count("<b>"), 2)
+        self.assertIn("🟥⬜ SPR : DYN ⬜🟦", text)
+        self.assertIn("Win(DYN) · 50 → 102.5 (2.05)", text)
+        self.assertLess(text.index("Both(False)"), text.index("A&amp;B"))
+        self.assertIn("TO(4.5)", text)
+        self.assertEqual(str(event.message.edit_text.call_args.kwargs["reply_markup"]).count("Cancel bet"), 3)
 
     async def test_reschedule_and_totals(self):
         game = dict(id=30, date="2099-01-02", time="12:30", finished=False,
