@@ -5,7 +5,7 @@ from aiogram.fsm.context import FSMContext
 from database import crud
 from database.session import get_session_factory
 from telegram_bot.keyboards.keyboards import profile_kb
-from telegram_bot.tools.message_helper import show
+from telegram_bot.tools.message_helper import delete_input, show
 
 router = Router()
 
@@ -19,6 +19,7 @@ async def start_profile(message: types.Message, state: FSMContext):
         if user is None:
             user = await crud.create_user(session, telegram_id=sender.id, username=sender.username or "User")
     await message.answer(str(user), reply_markup=profile_kb)
+    await delete_input(message)
 
 
 @router.callback_query(F.data == "menu")
