@@ -33,6 +33,7 @@ class KHLClient:
     async def __aenter__(self):
         self.session = aiohttp.ClientSession(
             headers=self.HEADERS,
+            trust_env=False,  # Keep KHL requests independent of Telegram and environment proxies.
             timeout=aiohttp.ClientTimeout(total=30)
         )
 
