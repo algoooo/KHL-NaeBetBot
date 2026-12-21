@@ -19,6 +19,10 @@ class BetType(str, Enum):
     TOTAL_UNDER = "Total under"
     SCORE = "Score"
     WINNER = "Winner"
+    FINISH_TYPE = "Finish type"
+    BOTH_SCORE = "Both teams score"
+    TOTAL_PARITY = "Total parity"
+    GOAL_DIFFERENCE = "Goal difference"
 
 
 
@@ -26,6 +30,7 @@ class BetStatus(str, Enum):
     LOST = "Lost"
     PENDING = "Pending"
     WON = "Won"
+    CANCELLED = "Cancelled"
 
 
 class Bet(Base):
