@@ -21,12 +21,14 @@ class Match(Base):
         primary_key=True
     )
 
+    khl_id: Mapped[int | None] = mapped_column(unique=True)
+
     home_team: Mapped[str] = mapped_column( # e.g. DMN, SEV, CSK, BAR
-        String(3),
+        String(255),
         nullable=False
     )
     guest_team: Mapped[str] = mapped_column(
-        String(3),
+        String(255),
         nullable=False
     )
 
