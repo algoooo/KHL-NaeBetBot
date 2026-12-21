@@ -1,18 +1,11 @@
-from aiogram.exceptions import TelegramBadRequest, TelegramAPIError
-from aiogram.types import Message, InlineKeyboardMarkup
-from telegram_bot.bot import bot
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup
 
-async def update_message(
-        chat_id: int,
-        message_id: int,
-        new_text: str,
-        new_kb: InlineKeyboardMarkup | None,
-) -> Message | None:
+
+async def show(callback: CallbackQuery, text: str, keyboard: InlineKeyboardMarkup | None = None):
+    await callback.answer()
     try:
-        await bot.edit_message_text(chat_id=chat_id, message_id=message_id, text=new_text)
-        await bot.edit_message_reply_markup(chat_id=chat_id, message_id=message_id, reply_markup=new_kb)
-        return None
-
-    except TelegramBadRequest, TelegramAPIError:
-        message = await bot.send_message(chat_id=chat_id, text=new_text, reply_markup=new_kb)
-        return message
+        await callback.message.edit_text(text, reply_markup=keyboard)
+    except TelegramBadRequest as exc:
+        if "message is not modified" not in exc.message:
+            await callback.message.answer(text, reply_markup=keyboard)
