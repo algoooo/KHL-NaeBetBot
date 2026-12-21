@@ -7,6 +7,7 @@ from aiogram.fsm.storage.base import StorageKey
 from aiogram.fsm.storage.memory import MemoryStorage
 
 import test_database
+from khl.khl_parser import KHLClient
 from database import crud
 from database.models import BetStatus
 from telegram_bot.live import current_matches
@@ -76,6 +77,8 @@ class BotTests(test_database.DatabaseCase):
                          state.get_data.return_value["prompt_id"])
         event.data = "bet_my"
         await bet.my_bets(event, state)
+        self.assertEqual(event.message.edit_text.call_args.kwargs["parse_mode"], "HTML")
+        self.assertRegex(event.message.edit_text.call_args.args[0], r"^<b>Bet #.+</b>\nWinner")
         self.assertIn("Winner (🟥🟦 LOK)", event.message.edit_text.call_args.args[0])
 
         async with self.factory.begin() as session:
@@ -148,8 +151,12 @@ class BotTests(test_database.DatabaseCase):
         event.answer = AsyncMock()
         event.message.edit_text = AsyncMock(return_value=event.message)
         event.message.bot.edit_message_text = AsyncMock()
-        event.data = f"pick:{match.ID}:BOTH_SCORE:YES"
+        event.data = f"market:{match.ID}:GOAL_DIFFERENCE"
         await bet.choose(event, state)
+        choices = event.message.edit_text.call_args.kwargs["reply_markup"].inline_keyboard
+        event.data = next(row[0].callback_data for row in choices if "Two or more" in row[0].text)
+        await bet.router.callback_query.trigger(event, state=state)
+        self.assertEqual((await state.get_data())["arg"], "TWO_OR_MORE")
         keyboard = event.message.edit_text.call_args.kwargs["reply_markup"]
         event.data = keyboard.inline_keyboard[0][0].callback_data
         await bet.preset(event, state)
@@ -174,7 +181,7 @@ class BotTests(test_database.DatabaseCase):
             self.assertEqual(first.status, BetStatus.PENDING)
             await cancel_bet(session, 45, first.ID)
             await cancel_bet(session, 45, first.ID)
-            self.assertEqual(first.status, BetStatus.CANCELLED)
+            self.assertIsNone(await crud.get_bet(session, first.ID))
             self.now = match.scheduled_at
             await cancel_bet(session, 45, second.ID)
             self.assertEqual(second.status, BetStatus.PENDING)
@@ -200,6 +207,19 @@ class BotTests(test_database.DatabaseCase):
 
 
 class LiveTests(unittest.TestCase):
+    def test_nested_online_score(self):
+        raw = dict(id=1, tnId=1436, teama=1, teamb=2, date="2099-01-01", time_format="19:10",
+                   isOnline=True, online={"status": "3-й период", "homeScore": 5, "visitorScore": 0,
+                                         "scP": {"1": "3:0", "2": "2:0", "3": "0:0"}})
+        teams = {"1": {"NAME": "A"}, "2": {"NAME": "B"}}
+        game = KHLClient().parse_game(raw, teams)
+        self.assertIsNone(game["score"])
+        self.assertEqual(game["periods"]["third"], "0:0")
+        self.assertIn("5:0\n3-й период", current_matches([game], datetime(2099, 1, 1, 21)))
+        final = KHLClient().parse_game(dict(raw, approved=1, homeScore=6, visitorScore=1), teams)
+        self.assertEqual(final["score"], "6:1")
+
+
     def test_latest_period(self):
         game = dict(date="2099-01-01", time="19:30", finished=False,
                     home={"name": "Локомотив"}, away={"name": "Трактор"},
