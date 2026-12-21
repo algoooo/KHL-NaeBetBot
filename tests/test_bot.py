@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import test_database
 from database import crud
+from database.models import BetStatus
 from telegram_bot.betting import parse_stake, place_bet
 from telegram_bot.import_games import refresh
 from telegram_bot.routes import bet, bonus, profile
@@ -51,6 +52,27 @@ class BotTests(test_database.DatabaseCase):
             self.assertIn("Invalid", await place_bet(session, 42, match.ID, "WINNER", "HOME", 2000))
             await refresh(session, [dict(game, finished=True, score="2:1")])
             self.assertIn("closed", await place_bet(session, 42, match.ID, "WINNER", "HOME", 10))
-            self.assertEqual((await crud.get_user(session, 42)).balance, 1080)
+            await refresh(session, [dict(game, finished=True, score="2:1")])
+            self.assertEqual((await crud.get_user(session, 42)).balance, 1119)
             saved, = await crud.list_bets(session)
             self.assertEqual(saved.bet_on_win, 39)
+            self.assertEqual(saved.status, BetStatus.WON)
+
+    async def test_reschedule_and_totals(self):
+        game = dict(id=30, date="2099-01-02", time="12:30", finished=False,
+                    home={"name": "Home"}, away={"name": "Away"})
+        async with self.factory.begin() as session:
+            await refresh(session, [game])
+            await refresh(session, [dict(game, time="15:30")])
+            match, = await crud.list_matches(session)
+            self.assertEqual(match.scheduled_at.hour, 15)
+            await crud.create_user(session, telegram_id=45, username="test")
+            for market in ("TOTAL_OVER", "TOTAL_UNDER"):
+                await place_bet(session, 45, match.ID, market, "3.5", parse_stake("10"))
+            await refresh(session, [dict(game, finished=True, score=None)])
+            self.assertTrue(match.is_ended)
+            self.assertEqual((await crud.get_user(session, 45)).balance, 980)
+            await refresh(session, [dict(game, finished=True, score="1:4")])
+            self.assertEqual((await crud.get_user(session, 45)).balance, 993.5)
+            self.assertEqual([b.status for b in await crud.list_bets(session)],
+                             [BetStatus.WON, BetStatus.LOST])
