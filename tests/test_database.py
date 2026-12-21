@@ -14,7 +14,7 @@ from database.session import get_engine, get_session_factory
 
 
 @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "Set TEST_DATABASE_URL to run PostgreSQL tests")
-class DatabaseTests(unittest.IsolatedAsyncioTestCase):
+class DatabaseCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         get_session_factory.cache_clear()
         get_engine.cache_clear()
@@ -37,6 +37,7 @@ class DatabaseTests(unittest.IsolatedAsyncioTestCase):
         await initialize_tables(engine)
         await initialize_tables(engine)
 
+class DatabaseTests(DatabaseCase):
     async def test_crud(self):
         uid = 2**35
         async with self.factory.begin() as session:
