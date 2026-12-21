@@ -28,6 +28,6 @@ def stake_keyboard(token: str, back: str):
         rows.append([InlineKeyboardButton(text=str(n), callback_data=f"stake:{token}:{n}")
                      for n in group])
     rows[-1].append(InlineKeyboardButton(text="Custom", callback_data=f"stake:{token}:custom"))
-    rows.append([InlineKeyboardButton(text="🔙 Back", callback_data=back),
+    rows.append([InlineKeyboardButton(text="⬅️ Back", callback_data=back),
                  InlineKeyboardButton(text="☰ Menu", callback_data="menu")])
     return InlineKeyboardMarkup(inline_keyboard=rows)

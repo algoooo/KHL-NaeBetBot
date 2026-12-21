@@ -97,8 +97,11 @@ class KHLClient:
         home_id = game["teama"]
         away_id = game["teamb"]
 
-        home_score = game.get("homeScore")
-        away_score = game.get("visitorScore")
+        # Live updates are nested. Only top-level approved results may settle bets.
+        online = {} if finished else (game.get("online") or {})
+        periods = online.get("scP") or {}
+        home_score = online.get("homeScore", game.get("homeScore"))
+        away_score = online.get("visitorScore", game.get("visitorScore"))
 
         home_score = (
             int(home_score)
@@ -155,6 +158,7 @@ class KHLClient:
             },
 
             "finished": finished,
+            "live_status": online.get("status"),
 
             "home_score": home_score,
             "away_score": away_score,
@@ -166,10 +170,10 @@ class KHLClient:
             "finish_type": finish_type,
 
             "periods": {
-                "first": game.get("scP1") or None,
-                "second": game.get("scP2") or None,
-                "third": game.get("scP3") or None,
-                "overtime": game.get("scP4") or None
+                "first": periods.get("1") or game.get("scP1") or None,
+                "second": periods.get("2") or game.get("scP2") or None,
+                "third": periods.get("3") or game.get("scP3") or None,
+                "overtime": periods.get("4") or game.get("scP4") or None
             }
         }
 

@@ -35,7 +35,7 @@ async def cancel_bet(session, user_id, bet_id):
     if not bet or bet.match.is_ended or bet.match.scheduled_at <= now_msk():
         return "This bet can no longer be cancelled."
     user = await session.get(User, user_id, with_for_update=True, populate_existing=True)
-    bet.status = BetStatus.CANCELLED
+    await session.delete(bet)
     user.balance = round(user.balance + bet.bet_initial, 2)
     return f"Bet #{bet.ID} cancelled. Refunded {bet.bet_initial:.2f}. Balance: {user.balance:.2f}"
 

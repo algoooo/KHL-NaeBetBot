@@ -21,11 +21,12 @@ async def edit(message: Message, message_id: int, text: str, keyboard):
         return await message.answer(text, reply_markup=keyboard)
 
 
-async def show(callback: CallbackQuery, text: str, keyboard: InlineKeyboardMarkup | None = None):
+async def show(callback: CallbackQuery, text: str, keyboard: InlineKeyboardMarkup | None = None,
+               *, parse_mode: str | None = None):
     await callback.answer()
     try:
-        return await callback.message.edit_text(text, reply_markup=keyboard)
+        return await callback.message.edit_text(text, reply_markup=keyboard, parse_mode=parse_mode)
     except TelegramBadRequest as exc:
         if "message is not modified" in exc.message:
             return callback.message
-        return await callback.message.answer(text, reply_markup=keyboard)
+        return await callback.message.answer(text, reply_markup=keyboard, parse_mode=parse_mode)

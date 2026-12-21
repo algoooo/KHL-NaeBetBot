@@ -23,7 +23,8 @@ def current_matches(games, now):
         latest = next((name for name in ("overtime", "third", "second", "first")
                        if periods.get(name)), None)
         period = f"Last reported period: {latest}" if latest else "Period unavailable"
-        rows.append(f"{matchup(teams)} · {score}\n{period}")
+        status = game.get("live_status") or period
+        rows.append(f"{matchup(teams)} · {score}\n{status}")
     summary = "\n\n".join(rows) or "No current matches."
     return f"🏒 Current matches · Updated {now:%H:%M %d.%m}\n\n{summary}"
 

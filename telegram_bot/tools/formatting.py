@@ -1,3 +1,5 @@
+from html import escape
+
 from database.models import Bet, Match
 from khl.team_names import TEAMS
 
@@ -35,3 +37,8 @@ def format_bet(bet: Bet) -> str:
         f"On win: {bet.bet_on_win:.2f}\n"
         f"Made at: {bet.registered_at:%H:%M %d.%m}"
     )
+
+
+def format_history_bet(bet: Bet) -> str:
+    header, _, details = format_bet(bet).partition("\n")
+    return f"<b>{escape(header)}</b>\n{escape(details)}"

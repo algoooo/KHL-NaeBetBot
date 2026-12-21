@@ -12,7 +12,7 @@ from database.session import get_session_factory
 from telegram_bot import live
 from telegram_bot.betting import ODDS, betting_open, cancel_bet, now_msk, parse_stake, place_bet
 from telegram_bot.keyboards.keyboards import get_keyboard, stake_keyboard
-from telegram_bot.tools.formatting import argument, format_bet, format_match, matchup
+from telegram_bot.tools.formatting import argument, format_history_bet, format_match, matchup
 from telegram_bot.tools.message_helper import delete_input, edit, show
 
 router = Router()
@@ -55,7 +55,7 @@ async def make_bet(callback: types.CallbackQuery, state: FSMContext):
     await show(callback, f"Choose a match · {day:%d.%m}", get_keyboard(buttons))
 
 
-@router.callback_query(F.data.regexp(r"^(game|market|pick):[0-9]{1,10}(:[A-Z_]+(:[A-Z0-9.]+)?)?$"))
+@router.callback_query(F.data.regexp(r"^(game|market|pick):[0-9]{1,10}(:[A-Z_]+(:[A-Z0-9._]+)?)?$"))
 async def choose(callback: types.CallbackQuery, state: FSMContext):
     await state.clear()
     action, key, *selection = callback.data.split(":")
@@ -82,7 +82,7 @@ async def choose(callback: types.CallbackQuery, state: FSMContext):
     if action == "market":
         buttons = {f"{argument(game, arg)} × {price:.2f}": f"pick:{key}:{kind.name}:{arg}"
                    for arg, price in prices.items()}
-        buttons.update({"Back": f"game:{key}", "☰ Menu": "menu"})
+        buttons.update({"⬅️ Back": f"game:{key}", "☰ Menu": "menu"})
         return await show(callback, f"{title}\n{kind.value} · Choose an outcome", get_keyboard(buttons))
 
     if len(selection) != 2 or selection[1] not in prices:
@@ -145,12 +145,12 @@ async def my_bets(callback: types.CallbackQuery, state: FSMContext):
                for b in bets[:4] if b.status == BetStatus.PENDING and not b.match.is_ended
                and b.match.scheduled_at > now}
     if page:
-        buttons["Previous"] = f"bet_my:{page - 1}"
+        buttons["⬅️ Back"] = f"bet_my:{page - 1}"
     if len(bets) > 4:
-        buttons["Next"] = f"bet_my:{page + 1}"
+        buttons["➡️ Next"] = f"bet_my:{page + 1}"
     buttons.update({"☰ Menu": "menu", "🔀 Make another bet": "bet_make"})
-    text = "\n\n".join(map(format_bet, bets[:4])) or "🔜 No bets yet."
-    await show(callback, text, get_keyboard(buttons))
+    text = "\n\n".join(map(format_history_bet, bets[:4])) or "🔜 No bets yet."
+    await show(callback, text, get_keyboard(buttons), parse_mode="HTML")
 
 
 @router.callback_query(F.data.regexp(r"^cancel:[0-9]{1,10}$"))
