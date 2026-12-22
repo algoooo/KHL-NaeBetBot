@@ -5,7 +5,7 @@ from secrets import token_hex
 from aiogram import F, Router, types
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from database import crud
 from database.models import Bet, BetStatus, BetType, Match
@@ -146,21 +146,36 @@ async def my_bets(callback: types.CallbackQuery, state: FSMContext):
     await state.clear()
     page = int(callback.data.partition(":")[2] or 0)
     page_size = 10
-    query = (select(Bet).join(Bet.match).where(Bet.user_id == callback.from_user.id)
-             .order_by(Match.scheduled_at.desc(), Match.ID.desc(), Bet.ID)
-             .offset(page * page_size).limit(page_size + 1))
+    user_bets = Bet.user_id == callback.from_user.id
+    pending = Bet.status == BetStatus.PENDING
     async with get_session_factory()() as session:
+        total, upcoming = (await session.execute(
+            select(func.count(), func.count().filter(pending)).select_from(Bet).where(user_bets)
+        )).one()
+
+        def pages(count):
+            return (count + page_size - 1) // page_size
+
+        upcoming_pages = pages(upcoming)
+        page_count = upcoming_pages + pages(total - upcoming)
+        page = min(page, max(0, page_count - 1))
+        is_upcoming = page < upcoming_pages
+        section_page = page if is_upcoming else page - upcoming_pages
+        query = (select(Bet).join(Bet.match).where(user_bets, pending if is_upcoming else ~pending)
+                 .order_by(Match.scheduled_at.desc(), Match.ID.desc(), Bet.ID)
+                 .offset(section_page * page_size).limit(page_size))
         bets = list(await session.scalars(query))
     now = now_msk()
     buttons = {f"Cancel bet #{b.ID} · {b.bet_initial:.2f}": f"cancel:{b.ID}"
-               for b in bets[:page_size] if b.status == BetStatus.PENDING and not b.match.is_ended
+               for b in bets if is_upcoming and not b.match.is_ended
                and b.match.scheduled_at > now}
     if page:
         buttons["⬅️ Back"] = f"bet_my:{page - 1}"
-    if len(bets) > page_size:
+    if page + 1 < page_count:
         buttons["➡️ Next"] = f"bet_my:{page + 1}"
     buttons.update({"☰ Menu": "menu", "🔀 Make another bet": "bet_make"})
-    text = format_history(bets[:page_size]) or "🔜 No bets yet."
+    heading = "Upcoming" if is_upcoming else "Last"
+    text = f"{heading}\n\n{format_history(bets)}" if bets else "🔜 No bets yet."
     await show(callback, text, get_keyboard(buttons), parse_mode="HTML")
 
 
