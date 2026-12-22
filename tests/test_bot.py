@@ -12,7 +12,7 @@ from database import crud
 from database.models import BetStatus
 from telegram_bot.live import current_matches
 from telegram_bot.betting import cancel_bet, parse_stake, place_bet
-from telegram_bot.import_games import refresh
+from telegram_bot.import_games import refresh, sync_games
 from telegram_bot.routes import bet, bonus, profile
 
 
@@ -55,17 +55,22 @@ class BotTests(test_database.DatabaseCase):
         self.assertIn("\n\nYou:", event.message.edit_text.call_args.args[0])
         event.data = "bet_make"
         await bet.make_bet(event, state)
-        fixture = "🟥🟦 LOK : TRK ⬜⬛"
+        fixture = ('<tg-emoji emoji-id="5395663016194746955">🔴</tg-emoji> LOK : '
+                   'TRK <tg-emoji emoji-id="5393322697105092230">⚫</tg-emoji>')
         self.assertIn("02.01", event.message.edit_text.call_args.args[0])
         self.assertNotIn("Today", str(event.message.edit_text.call_args))
-        self.assertIn(fixture, str(event.message.edit_text.call_args))
+        row = event.message.edit_text.call_args.kwargs["reply_markup"].inline_keyboard[0]
+        self.assertEqual([b.text for b in row], ["LOK", "vs", "TRK"])
+        self.assertEqual({b.callback_data for b in row}, {f"game:{match.ID}"})
+        self.assertEqual([b.icon_custom_emoji_id for b in row],
+                         ["5395663016194746955", None, "5393322697105092230"])
         self.assertNotIn("MSK", event.message.edit_text.call_args.args[0])
         event.data = f"game:{match.ID}"
         await bet.choose(event, state)
         self.assertIn("Finish type", str(event.message.edit_text.call_args))
         event.data = f"market:{match.ID}:WINNER"
         await bet.choose(event, state)
-        self.assertIn("🟥🟦 LOK × 1.95", str(event.message.edit_text.call_args))
+        self.assertIn("LOK × 1.95", str(event.message.edit_text.call_args))
         event.data = f"pick:{match.ID}:WINNER:HOME"
         await bet.choose(event, state)
         state.get_data.return_value = state.set_data.call_args.args[0]
@@ -95,6 +100,34 @@ class BotTests(test_database.DatabaseCase):
             self.assertEqual(saved.match.guest_team, "Трактор")
             self.assertEqual(saved.bet_arg, "HOME")
             self.assertEqual(saved.status, BetStatus.WON)
+
+    async def test_payout_delivery(self):
+        game = dict(id=19, date="2099-01-02", time="12:30", finished=False,
+                    home={"name": "Локомотив"}, away={"name": "Трактор"})
+        async with self.factory.begin() as session:
+            await refresh(session, [game])
+            match, = await crud.list_matches(session)
+            for uid, pick in [(42, "HOME"), (43, "HOME"), (44, "AWAY")]:
+                await crud.create_user(session, telegram_id=uid, username=str(uid))
+                await place_bet(session, uid, match.ID, "WINNER", pick, 20)
+
+        async def send(uid, text, **kwargs):
+            async with self.factory() as session:
+                self.assertEqual((await crud.get_user(session, uid)).balance, 1019)
+            if uid == 42:
+                raise RuntimeError("blocked")
+
+        bot = AsyncMock()
+        bot.send_message.side_effect = send
+        with patch("telegram_bot.import_games.KHLClient") as client:
+            client.return_value.__aenter__.return_value.get_all_games.return_value = [
+                dict(game, finished=True, score="2:1")]
+            with self.assertLogs("telegram_bot.import_games", level="ERROR"):
+                await sync_games(bot)
+            await sync_games(bot)
+        calls = bot.send_message.await_args_list
+        self.assertEqual([call.args[0] for call in calls], [42, 43])
+        self.assertIn("Credited: 39.00", calls[1].args[1])
 
     async def test_profile_cooldown(self):
         state = FSMContext(MemoryStorage(), StorageKey(bot_id=1, chat_id=45, user_id=45))
@@ -140,7 +173,7 @@ class BotTests(test_database.DatabaseCase):
         await bet.my_bets(event, AsyncMock())
         text = event.message.edit_text.call_args.args[0]
         self.assertEqual(text.count("<b>"), 2)
-        self.assertIn("🟥⬜ SPR : DYN ⬜🟦", text)
+        self.assertIn("</tg-emoji> SPR : DYN <tg-emoji", text)
         self.assertIn("Win(DYN) · 50 → 102.5 (2.05)", text)
         self.assertLess(text.index("Both(False)"), text.index("A&amp;B"))
         self.assertIn("TO(4.5)", text)
@@ -277,5 +310,6 @@ class LiveTests(unittest.TestCase):
                     home={"name": "Локомотив"}, away={"name": "Трактор"},
                     home_score=0, away_score=2, periods={"first": "0:1", "second": "0:1"})
         text = current_matches([game], datetime(2099, 1, 1, 20, 15))
-        self.assertIn("🟥🟦 LOK : TRK ⬜⬛ · 0:2", text)
+        self.assertIn(('<tg-emoji emoji-id="5395663016194746955">🔴</tg-emoji> LOK : '
+                   'TRK <tg-emoji emoji-id="5393322697105092230">⚫</tg-emoji>') + " · 0:2", text)
         self.assertIn("second", text)
