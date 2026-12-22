@@ -9,7 +9,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 import test_database
 from khl.khl_parser import KHLClient
 from database import crud
-from database.models import BetStatus
+from database.models import BetStatus, BetType
 from telegram_bot.live import current_matches
 from telegram_bot.betting import cancel_bet, parse_stake, place_bet
 from telegram_bot.import_games import refresh, sync_games
@@ -154,6 +154,44 @@ class BotTests(test_database.DatabaseCase):
         await profile.delete_profile(event, state)
         async with self.factory() as session:
             self.assertEqual((await crud.get_user(session, 45)).balance, 1000)
+
+    async def test_history_pages(self):
+        event = MagicMock()
+        event.from_user.id = 45
+        event.answer = AsyncMock()
+        event.message.edit_text = AsyncMock()
+
+        async def history(data):
+            event.data = data
+            await bet.my_bets(event, AsyncMock())
+            call = event.message.edit_text.call_args
+            return call.args[0], [button.callback_data for row in call.kwargs["reply_markup"].inline_keyboard
+                                  for button in row if button.callback_data.startswith("bet_my")]
+
+        async with self.factory.begin() as session:
+            await crud.create_user(session, telegram_id=45, username="test")
+            match = await crud.create_match(session, home_team="A", guest_team="B",
+                                            scheduled_at=datetime(2099, 1, 2, 18))
+            params = dict(user_id=45, match_id=match.ID, bet_initial=10, bet_on_win=20,
+                          coefficient=2, bet_type=BetType.WINNER, bet_arg="HOME")
+            await crud.create_bet(session, **params, status=BetStatus.WON)
+        last, links = await history("bet_my")
+        self.assertTrue(last.startswith("Last"))
+        self.assertIn("Won", last)
+        self.assertEqual(links, [])
+
+        async with self.factory.begin() as session:
+            for _ in range(11):
+                await crud.create_bet(session, **params)
+        first, links = await history("bet_my")
+        self.assertTrue(first.startswith("Upcoming"))
+        self.assertEqual(first.count("Pending"), 10)
+        self.assertEqual(links, ["bet_my:1"])
+        second, links = await history("bet_my:1")
+        self.assertEqual(second.count("Pending"), 1)
+        self.assertNotIn("Won", second)
+        self.assertEqual(links, ["bet_my:0", "bet_my:2"])
+        self.assertEqual(await history("bet_my:2"), (last, ["bet_my:1"]))
 
     async def test_match_groups(self):
         async with self.factory.begin() as session:
