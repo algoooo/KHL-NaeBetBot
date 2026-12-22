@@ -1,4 +1,5 @@
 from datetime import datetime, time, timedelta
+from html import escape
 from secrets import token_hex
 
 from aiogram import F, Router, types
@@ -11,8 +12,8 @@ from database.models import Bet, BetStatus, BetType, Match
 from database.session import get_session_factory
 from telegram_bot import live
 from telegram_bot.betting import ODDS, betting_open, cancel_bet, now_msk, parse_stake, place_bet
-from telegram_bot.keyboards.keyboards import get_keyboard, stake_keyboard
-from telegram_bot.tools.formatting import argument, format_history, format_match, matchup
+from telegram_bot.keyboards.keyboards import get_keyboard, match_row, stake_keyboard, team_button
+from telegram_bot.tools.formatting import argument, format_history, format_match
 from telegram_bot.tools.message_helper import delete_input, edit, show
 
 router = Router()
@@ -45,14 +46,16 @@ async def make_bet(callback: types.CallbackQuery, state: FSMContext):
     day = tomorrow if callback.data == "bet_make:1" else today
     if not by_day[day]:
         day = tomorrow if day == today else today
-    buttons = {f"{g.scheduled_at:%H:%M}  {matchup(g)}": f"game:{g.ID}" for g in by_day[day]}
+    buttons = {}
     if all(by_day.values()):
         if day == tomorrow:
             buttons["‹ Today"] = "bet_make"
         else:
             buttons["Tomorrow ›"] = "bet_make:1"
     buttons["☰ Menu"] = "menu"
-    await show(callback, f"Choose a match · {day:%d.%m}", get_keyboard(buttons))
+    keyboard = get_keyboard(buttons)
+    keyboard.inline_keyboard[:0] = [match_row(game) for game in by_day[day]]
+    await show(callback, f"Choose a match · {day:%d.%m}", keyboard)
 
 
 @router.callback_query(F.data.regexp(r"^(game|market|pick):[0-9]{1,10}(:[A-Z_]+(:[A-Z0-9._]+)?)?$"))
@@ -71,28 +74,34 @@ async def choose(callback: types.CallbackQuery, state: FSMContext):
     title = format_match(game)
     if action == "game":
         buttons = {kind.value: f"market:{key}:{kind.name}" for kind in ODDS}
-        buttons["Matches"] = "bet_make:1" if game.scheduled_at.date() > now.date() else "bet_make"
+        buttons["⬅️ Back"] = "bet_make:1" if game.scheduled_at.date() > now.date() else "bet_make"
         buttons["☰ Menu"] = "menu"
-        return await show(callback, f"{title}\nChoose a bet type", get_keyboard(buttons))
+        return await show(callback, f"{title}\nChoose a bet type", get_keyboard(buttons), parse_mode="HTML")
 
     kind = BetType.__members__.get(selection[0]) if selection else None
     if kind not in ODDS:
         return await show(callback, "This market is unavailable.", actions)
     prices = ODDS[kind]
     if action == "market":
-        buttons = {f"{argument(game, arg, colored=True)} × {price:.2f}": f"pick:{key}:{kind.name}:{arg}"
-                   for arg, price in prices.items()}
-        buttons.update({"⬅️ Back": f"game:{key}", "☰ Menu": "menu"})
-        return await show(callback, f"{title}\n{kind.value} · Choose an outcome", get_keyboard(buttons))
+        keyboard = get_keyboard({"⬅️ Back": f"game:{key}", "☰ Menu": "menu"})
+        for arg, price in reversed(prices.items()):
+            data = f"pick:{key}:{kind.name}:{arg}"
+            suffix = f" × {price:.2f}"
+            if arg in ("HOME", "AWAY"):
+                button = team_button(game.home_team if arg == "HOME" else game.guest_team, data, suffix)
+            else:
+                button = types.InlineKeyboardButton(text=argument(game, arg) + suffix, callback_data=data)
+            keyboard.inline_keyboard.insert(0, [button])
+        return await show(callback, f"{title}\n{kind.value} · Choose an outcome", keyboard, parse_mode="HTML")
 
     if len(selection) != 2 or selection[1] not in prices:
         return await show(callback, "This outcome is unavailable.", actions)
     arg = selection[1]
     token = token_hex(4)
     back = f"market:{key}:{kind.name}"
-    prompt = (f"{title}\n{kind.value} · {argument(game, arg)} × {prices[arg]:.2f}\n"
+    prompt = (f"{title}\n{kind.value} · {escape(argument(game, arg))} × {prices[arg]:.2f}\n"
               f"Balance: {user.balance:.2f}\nChoose a stake or send a custom amount to place the bet.")
-    sent = await show(callback, prompt, stake_keyboard(token, back))
+    sent = await show(callback, prompt, stake_keyboard(token, back), parse_mode="HTML")
     await state.set_data(dict(match_id=game.ID, market=kind.name, arg=arg,
                               prompt_id=sent.message_id, prompt=prompt, token=token, back=back))
     await state.set_state(Betting.stake)
@@ -166,4 +175,4 @@ async def cancel(callback: types.CallbackQuery, state: FSMContext):
 @router.callback_query(F.data == "live")
 async def current_games(callback: types.CallbackQuery, state: FSMContext):
     await state.clear()
-    await show(callback, live.snapshot, get_keyboard({"🔔 Refresh": "live", "☰ Menu": "menu"}))
+    await show(callback, live.snapshot, get_keyboard({"🔔 Refresh": "live", "☰ Menu": "menu"}), parse_mode="HTML")

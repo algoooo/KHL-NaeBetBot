@@ -4,30 +4,31 @@ from database.models import Bet, BetType, Match
 from khl.team_names import TEAMS
 
 
-def team_labels(game: Match) -> dict[str, str]:
-    home, away = game.home_team, game.guest_team
-    return {
-        "HOME": TEAMS[home][0] if home in TEAMS else home,
-        "AWAY": TEAMS[away][1] if away in TEAMS else away,
-    }
+def team_code(name: str) -> str:
+    return TEAMS[name]["code"] if name in TEAMS else name
+
+
+def team_label(name: str, *, home: bool) -> str:
+    team = TEAMS.get(name)
+    if not team:
+        return escape(name)
+    logo = f'<tg-emoji emoji-id="{team["emoji_id"]}">{team["colors"][0]}</tg-emoji>'
+    code = escape(team["code"])
+    return f"{logo} {code}" if home else f"{code} {logo}"
 
 
 def matchup(game: Match) -> str:
-    teams = team_labels(game)
-    return f"{teams['HOME']} : {teams['AWAY']}"
+    return f"{team_label(game.home_team, home=True)} : {team_label(game.guest_team, home=False)}"
 
 
-def argument(game: Match, arg: str, *, colored=False) -> str:
+def argument(game: Match, arg: str) -> str:
     if arg in ("HOME", "AWAY"):
-        if colored:
-            return team_labels(game)[arg]
-        name = game.home_team if arg == "HOME" else game.guest_team
-        return TEAMS[name][0].split()[-1] if name in TEAMS else name
+        return team_code(game.home_team if arg == "HOME" else game.guest_team)
     return arg.replace("_", " ").capitalize()
 
 
 def format_match(game: Match) -> str:
-    result = f" - ended with {game.score}" if game.is_ended and game.score else ""
+    result = f" - ended with {escape(game.score)}" if game.is_ended and game.score else ""
     return f"{matchup(game)} ({game.scheduled_at:%H:%M %d.%m}){result}"
 
 
@@ -35,7 +36,7 @@ def format_bet(bet: Bet) -> str:
     pick = argument(bet.match, bet.bet_arg)
     return (
         f"Bet #{bet.ID} · {format_match(bet.match)}\n"
-        f"{bet.bet_type.value} ({pick})\n"
+        f"{bet.bet_type.value} ({escape(pick)})\n"
         f"Status: {bet.status.value}\n"
         f"Initial: {bet.bet_initial:.2f}\n"
         f"Coefficient: {bet.coefficient:.2f}\n"
@@ -67,7 +68,7 @@ def format_history(bets: list[Bet]) -> str:
         if bet.match_id != previous:
             if lines:
                 lines.append("")
-            lines.append(f"<b>{escape(format_match(bet.match))}</b>")
+            lines.append(f"<b>{format_match(bet.match)}</b>")
             previous = bet.match_id
         pick = argument(bet.match, bet.bet_arg)
         if bet.bet_type == BetType.BOTH_SCORE:

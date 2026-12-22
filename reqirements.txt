@@ -2,6 +2,6 @@ python-dotenv
 sqlalchemy[asyncio]>=2.0
 asyncpg
 
-aiogram>=3.10,<4
+aiogram>=3.34,<4
 aiohttp>=3.9,<4
 aiohttp-socks>=0.10,<1

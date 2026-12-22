@@ -1,6 +1,8 @@
 """Current games from the polling process's last successful KHL refresh."""
 from datetime import datetime, timedelta
 
+from html import escape
+
 from database.models import Match
 from telegram_bot.tools.formatting import matchup
 
@@ -24,7 +26,7 @@ def current_matches(games, now):
                        if periods.get(name)), None)
         period = f"Last reported period: {latest}" if latest else "Period unavailable"
         status = game.get("live_status") or period
-        rows.append(f"{matchup(teams)} · {score}\n{status}")
+        rows.append(f"{matchup(teams)} · {score}\n{escape(str(status))}")
     summary = "\n\n".join(rows) or "No current matches."
     return f"🏒 Current matches · Updated {now:%H:%M %d.%m}\n\n{summary}"
 

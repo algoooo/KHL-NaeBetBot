@@ -1,5 +1,24 @@
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
+from khl.team_names import TEAMS
+from telegram_bot.tools.formatting import team_code
+
+
+def team_button(name, callback, suffix=""):
+    team = TEAMS.get(name)
+    return InlineKeyboardButton(text=team_code(name) + suffix, callback_data=callback,
+                                icon_custom_emoji_id=team["emoji_id"] if team else None)
+
+
+def match_row(game):
+    callback = f"game:{game.ID}"
+    return [
+        team_button(game.home_team, callback),
+        InlineKeyboardButton(text="vs", callback_data=callback),
+        team_button(game.guest_team, callback),
+    ]
+
+
 profile_kb = InlineKeyboardMarkup(inline_keyboard=[
     [
         InlineKeyboardButton(text="🤑 Bet", callback_data="bet_make"),

@@ -13,12 +13,12 @@ async def delete_input(message: Message):
 async def edit(message: Message, message_id: int, text: str, keyboard):
     try:
         return await message.bot.edit_message_text(
-            chat_id=message.chat.id, message_id=message_id, text=text, reply_markup=keyboard
+            chat_id=message.chat.id, message_id=message_id, text=text, reply_markup=keyboard, parse_mode="HTML"
         )
     except TelegramBadRequest as exc:
         if "message is not modified" in exc.message:
             return None
-        return await message.answer(text, reply_markup=keyboard)
+        return await message.answer(text, reply_markup=keyboard, parse_mode="HTML")
 
 
 async def show(callback: CallbackQuery, text: str, keyboard: InlineKeyboardMarkup | None = None,
